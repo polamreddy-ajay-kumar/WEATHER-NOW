@@ -227,7 +227,7 @@ async function loadCity(city) {
     showMessage("");
   } catch (error) {
     console.error(error);
-    if (requestId === latestRequest) showMessage(friendlyError(error));
+    if (requestId === latestRequest) showMessage(friendlyError(error) + (weatherData === sampleWeather ? " Showing sample data, not live weather." : ""));
   } finally {
     if (requestId === latestRequest) {
       searchButton.disabled = false;
@@ -249,7 +249,7 @@ async function loadCoordinates(lat, lon) {
     showMessage("");
   } catch (error) {
     console.error(error);
-    if (requestId === latestRequest) showMessage(friendlyError(error));
+    if (requestId === latestRequest) showMessage(friendlyError(error) + (weatherData === sampleWeather ? " Showing sample data, not live weather." : ""));
   } finally {
     if (requestId === latestRequest) {
       searchButton.disabled = false;
