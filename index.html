@@ -20,12 +20,13 @@
           <input type="text" id="city-input" name="city" autocomplete="off" placeholder="Enter city name (e.g. Hyderabad)">
           <button type="submit">Search</button>
         </div>
-        <p class="form-message" id="form-message" role="alert"></p>
+        <p class="form-message" id="form-message" role="status" aria-live="polite"></p>
       </form>
     </header>
 
     <div class="unit-bar">
       <button type="button" class="unit-toggle" id="unit-toggle" aria-label="Switch temperature unit">Switch to °F</button>
+      <button type="button" class="geo-button" id="geo-button" aria-label="Use my location">My Location</button>
     </div>
 
     <section class="current-card" aria-labelledby="current-city">

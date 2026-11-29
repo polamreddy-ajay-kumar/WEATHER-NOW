@@ -1,24 +1,23 @@
 "use strict";
 
-/* ---------- 1. Data (temperatures always stored in Celsius) ---------- */
+/* ---------- 1. Sample data (shown only until the first live result arrives) ----------
+   Same shape the live API data is converted into. Temperatures are in Celsius.
+   `code` is an Open-Meteo weather_code (WMO code). */
 const sampleWeather = {
-  current: {
-    city: "Hyderabad",
-    temp: 32,
-    condition: "partly cloudy",
-    wind: 12,      // km/h
-    humidity: 65   // %
-  },
+  current: { city: "Hyderabad", temp: 32, code: 2, wind: 12, humidity: 65 },
   daily: [
-    { date: "2026-11-30", condition: "sunny",         max: 34, min: 22 },
-    { date: "2026-12-01", condition: "partly cloudy", max: 33, min: 21 },
-    { date: "2026-12-02", condition: "rain",          max: 31, min: 20 },
-    { date: "2026-12-03", condition: "sunny",         max: 32, min: 21 },
-    { date: "2026-12-04", condition: "thunderstorm",  max: 30, min: 20 },
-    { date: "2026-12-05", condition: "rain",          max: 29, min: 19 },
-    { date: "2026-12-06", condition: "partly cloudy", max: 31, min: 20 }
+    { date: "2026-11-30", code: 0,  max: 34, min: 22 },
+    { date: "2026-12-01", code: 2,  max: 33, min: 21 },
+    { date: "2026-12-02", code: 63, max: 31, min: 20 },
+    { date: "2026-12-03", code: 0,  max: 32, min: 21 },
+    { date: "2026-12-04", code: 95, max: 30, min: 20 },
+    { date: "2026-12-05", code: 61, max: 29, min: 19 },
+    { date: "2026-12-06", code: 2,  max: 31, min: 20 }
   ]
 };
+
+/* The data currently shown on the page (starts as sample data) */
+let weatherData = sampleWeather;
 
 /* ---------- Icons (embedded in code, no separate image files) ---------- */
 const ICONS = {
@@ -30,13 +29,17 @@ const ICONS = {
 };
 
 /* ---------- 2. State ---------- */
-let unit = "C"; // "C" or "F"
+let unit = "C";          // "C" or "F"
+let latestRequest = 0;   // used to ignore outdated responses
+const DEFAULT_CITY = "Hyderabad";
 
 /* ---------- 3. DOM references ---------- */
 const searchForm = document.querySelector(".search-form");
 const cityInput = document.querySelector("#city-input");
+const searchButton = searchForm.querySelector("button[type=submit]");
 const formMessage = document.querySelector("#form-message");
 const unitToggle = document.querySelector("#unit-toggle");
+const geoButton = document.querySelector("#geo-button");
 
 const currentIcon = document.querySelector(".current-icon");
 const currentCity = document.querySelector(".current-city");
@@ -46,7 +49,35 @@ const currentWind = document.querySelector(".current-wind");
 const currentHumidity = document.querySelector(".current-humidity");
 const forecastRow = document.querySelector(".forecast-row");
 
-/* ---------- 4. Helpers ---------- */
+/* ---------- 4. Weather code helpers (Open-Meteo / WMO codes) ---------- */
+// icon: one of the embedded icons, theme: background tint used in style.css
+function describeWeather(code) {
+  if (code === 0)  return { label: "Clear Sky",     emoji: "☀️",  icon: "sunny",         theme: "sunny" };
+  if (code === 1)  return { label: "Mainly Clear",  emoji: "🌤️", icon: "sunny",         theme: "sunny" };
+  if (code === 2)  return { label: "Partly Cloudy", emoji: "⛅",  icon: "partly-cloudy", theme: "partly-cloudy" };
+  if (code === 3)  return { label: "Overcast",      emoji: "☁️",  icon: "partly-cloudy", theme: "cloudy" };
+  if (code === 45 || code === 48) return { label: "Foggy", emoji: "🌫️", icon: "partly-cloudy", theme: "cloudy" };
+  if (code >= 51 && code <= 57) return { label: "Drizzle", emoji: "🌦️", icon: "rain", theme: "rain" };
+  if (code >= 61 && code <= 67) return { label: "Rain",    emoji: "🌧️", icon: "rain", theme: "rain" };
+  if (code >= 71 && code <= 77) return { label: "Snow",    emoji: "❄️",  icon: "partly-cloudy", theme: "cloudy" };
+  if (code >= 80 && code <= 82) return { label: "Rain Showers", emoji: "🌧️", icon: "rain", theme: "rain" };
+  if (code === 85 || code === 86) return { label: "Snow Showers", emoji: "🌨️", icon: "partly-cloudy", theme: "cloudy" };
+  if (code >= 95 && code <= 99) return { label: "Thunderstorm", emoji: "⛈️", icon: "thunderstorm", theme: "thunderstorm" };
+  return { label: "Unknown", emoji: "🌡️", icon: "partly-cloudy", theme: "partly-cloudy" };
+}
+
+function getWeatherEmoji(code) {
+  return describeWeather(code).emoji;
+}
+
+// Icons live inside this file (ICONS), so no extra image files are needed
+function getIconSrc(code, large = false) {
+  const icon = describeWeather(code).icon;
+  if (large && icon === "partly-cloudy") return ICONS["partly-cloudy-large"];
+  return ICONS[icon];
+}
+
+/* ---------- 5. Temperature + date helpers ---------- */
 function toFahrenheit(c) {
   return c * 9 / 5 + 32;
 }
@@ -57,83 +88,178 @@ function formatTemp(c) {
   return `${Math.round(value)}°${unit}`;
 }
 
-function normalize(condition) {
-  return String(condition).trim().toLowerCase();
-}
-
-function getWeatherEmoji(condition) {
-  const emojis = {
-    "sunny": "☀️",
-    "partly cloudy": "⛅",
-    "cloudy": "☁️",
-    "rain": "🌧️",
-    "thunderstorm": "⛈️"
-  };
-  return emojis[normalize(condition)] || "🌡️";
-}
-
-// Icons live inside this file (ICONS), so no extra image files are needed
-function getIconSrc(condition, large = false) {
-  const names = {
-    "sunny": "sunny",
-    "partly cloudy": "partly-cloudy",
-    "cloudy": "partly-cloudy",
-    "rain": "rain",
-    "thunderstorm": "thunderstorm"
-  };
-  const name = names[normalize(condition)] || "partly-cloudy";
-  if (large && name === "partly-cloudy") return ICONS["partly-cloudy-large"];
-  return ICONS[name];
-}
-
-function titleCase(text) {
-  return normalize(text).replace(/\b\w/g, (ch) => ch.toUpperCase());
-}
-
 function getDayName(dateString) {
   // "T00:00:00" makes the date local, so the weekday never shifts by timezone
   return new Date(`${dateString}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short" });
 }
 
-/* ---------- 5. Rendering ---------- */
+/* ---------- 6. Rendering (same functions as Week 2) ---------- */
 function renderCurrent(data) {
-  currentIcon.src = getIconSrc(data.condition, true);
-  currentIcon.alt = titleCase(data.condition);
+  const info = describeWeather(data.code);
+  currentIcon.src = getIconSrc(data.code, true);
+  currentIcon.alt = info.label;
   currentCity.textContent = data.city;
   currentTemp.textContent = formatTemp(data.temp);
-  currentCondition.textContent = `${getWeatherEmoji(data.condition)} ${titleCase(data.condition)}`;
-  currentWind.textContent = `${data.wind} km/h`;
-  currentHumidity.textContent = `${data.humidity}%`;
+  currentCondition.textContent = `${info.emoji} ${info.label}`;
+  currentWind.textContent = `${Math.round(data.wind)} km/h`;
+  currentHumidity.textContent = `${Math.round(data.humidity)}%`;
 }
 
 function renderForecast(days) {
   forecastRow.innerHTML = days
-    .map(
-      (day) => `
+    .map((day) => {
+      const info = describeWeather(day.code);
+      return `
         <li class="forecast-card">
           <h3 class="forecast-day">${getDayName(day.date)}</h3>
-          <img class="forecast-icon" src="${getIconSrc(day.condition)}" alt="${titleCase(day.condition)}">
+          <img class="forecast-icon" src="${getIconSrc(day.code)}" alt="${info.label}">
           <p class="forecast-max">${formatTemp(day.max)}</p>
           <p class="forecast-min">${formatTemp(day.min)}</p>
-        </li>`
-    )
+        </li>`;
+    })
     .join("");
 }
 
-// Stretch goal: tint the page background by current condition
-function applyTheme(condition) {
-  const key = normalize(condition).replace(/\s+/g, "-");
-  document.body.dataset.weather = key;
-}
-
 function render() {
-  renderCurrent(sampleWeather.current);
-  renderForecast(sampleWeather.daily);
-  applyTheme(sampleWeather.current.condition);
+  renderCurrent(weatherData.current);
+  renderForecast(weatherData.daily);
+  document.body.dataset.weather = describeWeather(weatherData.current.code).theme;
   unitToggle.textContent = unit === "C" ? "Switch to °F" : "Switch to °C";
 }
 
-/* ---------- 6. Events ---------- */
+/* ---------- 7. API calls (Open-Meteo, no API key needed) ---------- */
+// Shared by both API functions: checks response.ok, times out after 10 seconds
+async function fetchJson(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) {
+      const error = new Error(`Request failed with status ${response.status}`);
+      error.name = "HttpError";
+      throw error;
+    }
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Step 1: city name -> latitude/longitude. Returns null when nothing matches.
+async function getCoordinates(city) {
+  const url =
+    "https://geocoding-api.open-meteo.com/v1/search" +
+    `?name=${encodeURIComponent(city)}&count=1&language=en&format=json`;
+  const data = await fetchJson(url);
+  console.log("Geocoding response:", data);
+  // A not-found city can come back with no `results` field at all
+  if (!data.results || data.results.length === 0) return null;
+  const place = data.results[0];
+  return { name: place.name, latitude: place.latitude, longitude: place.longitude };
+}
+
+// Step 2: latitude/longitude -> current weather + 7-day forecast
+async function getWeather(lat, lon) {
+  const url =
+    "https://api.open-meteo.com/v1/forecast" +
+    `?latitude=${lat}&longitude=${lon}` +
+    "&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m" +
+    "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+    "&timezone=auto&forecast_days=7";
+  const data = await fetchJson(url);
+  console.log("Forecast response:", data);
+  return data;
+}
+
+// Convert the API response into the same shape as sampleWeather
+function toAppData(cityName, api) {
+  return {
+    current: {
+      city: cityName,
+      temp: api.current.temperature_2m,
+      code: api.current.weather_code,
+      wind: api.current.wind_speed_10m,
+      humidity: api.current.relative_humidity_2m
+    },
+    daily: api.daily.time.map((date, i) => ({
+      date,
+      code: api.daily.weather_code[i],
+      max: api.daily.temperature_2m_max[i],
+      min: api.daily.temperature_2m_min[i]
+    }))
+  };
+}
+
+/* ---------- 8. Status messages + loading state ---------- */
+function showMessage(text) {
+  formMessage.textContent = text;
+}
+
+function setLoading(isLoading) {
+  searchButton.disabled = isLoading;
+  geoButton.disabled = isLoading;
+  document.body.classList.toggle("is-loading", isLoading);
+  if (isLoading) showMessage("Loading...");
+}
+
+function friendlyError(error) {
+  if (error.name === "HttpError") {
+    return "The weather service is not responding right now. Please try again in a moment.";
+  }
+  return "Network problem. Please check your internet connection and try again.";
+}
+
+/* ---------- 9. Load weather (search by city, or by coordinates) ---------- */
+async function loadCity(city) {
+  const requestId = ++latestRequest;
+  setLoading(true);
+  try {
+    const place = await getCoordinates(city);
+    if (requestId !== latestRequest) return;
+    if (!place) {
+      showMessage("City not found. Please check the spelling and try again.");
+      return;
+    }
+    const api = await getWeather(place.latitude, place.longitude);
+    if (requestId !== latestRequest) return;
+    weatherData = toAppData(place.name, api);
+    render();
+    showMessage("");
+  } catch (error) {
+    console.error(error);
+    if (requestId === latestRequest) showMessage(friendlyError(error));
+  } finally {
+    if (requestId === latestRequest) {
+      searchButton.disabled = false;
+      geoButton.disabled = false;
+      document.body.classList.remove("is-loading");
+    }
+  }
+}
+
+// Stretch goal: skips the geocoding step and uses the browser location
+async function loadCoordinates(lat, lon) {
+  const requestId = ++latestRequest;
+  setLoading(true);
+  try {
+    const api = await getWeather(lat, lon);
+    if (requestId !== latestRequest) return;
+    weatherData = toAppData("Your Location", api);
+    render();
+    showMessage("");
+  } catch (error) {
+    console.error(error);
+    if (requestId === latestRequest) showMessage(friendlyError(error));
+  } finally {
+    if (requestId === latestRequest) {
+      searchButton.disabled = false;
+      geoButton.disabled = false;
+      document.body.classList.remove("is-loading");
+    }
+  }
+}
+
+/* ---------- 10. Events ---------- */
 unitToggle.addEventListener("click", () => {
   unit = unit === "C" ? "F" : "C";
   render();
@@ -144,18 +270,41 @@ searchForm.addEventListener("submit", (event) => {
   const city = cityInput.value.trim();
 
   if (!city) {
-    formMessage.textContent = "Please enter a city name.";
+    showMessage("Please enter a city name.");
     cityInput.focus();
     return;
   }
-
-  formMessage.textContent = "";
-  sampleWeather.current.city = city; // real API data comes in a later week
-  render();
+  loadCity(city);
 });
 
 cityInput.addEventListener("input", () => {
-  formMessage.textContent = "";
+  if (formMessage.textContent !== "Loading...") showMessage("");
 });
 
-render();
+geoButton.addEventListener("click", () => {
+  if (!("geolocation" in navigator)) {
+    showMessage("Your browser does not support location.");
+    return;
+  }
+  showMessage("Getting your location...");
+  geoButton.disabled = true;
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      cityInput.value = "";
+      loadCoordinates(position.coords.latitude, position.coords.longitude);
+    },
+    (error) => {
+      geoButton.disabled = false;
+      showMessage(
+        error.code === error.PERMISSION_DENIED
+          ? "Location permission was denied. You can still search by city name."
+          : "Could not get your location. Please try searching by city name."
+      );
+    },
+    { timeout: 10000 }
+  );
+});
+
+/* ---------- 11. Start ---------- */
+render();               // sample data first, so the page is never empty
+loadCity(DEFAULT_CITY); // then replace it with live data
