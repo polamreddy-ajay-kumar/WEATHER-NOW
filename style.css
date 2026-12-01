@@ -449,3 +449,6 @@ button.chip-load:focus-visible, button.chip-remove:focus-visible { outline: 3px 
     pointer-events: none;
   }
 }
+
+/* Focus ring must be visible on the light search bar */
+.search-row input:focus-visible, .search-row button:focus-visible { outline: 3px solid var(--navy); outline-offset: 1px; }
