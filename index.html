@@ -29,10 +29,17 @@
       <button type="button" class="geo-button" id="geo-button">My Location</button>
     </div>
 
+    <nav class="saved-bar" aria-label="Saved cities" hidden>
+      <ul class="saved-list" id="saved-list"></ul>
+    </nav>
+
     <section class="current-card" aria-labelledby="current-city">
       <img class="current-icon" alt="">
       <div class="current-main">
-        <h2 id="current-city" class="current-city"></h2>
+        <div class="city-row">
+          <h2 id="current-city" class="current-city"></h2>
+          <button type="button" class="save-button" id="save-button" hidden>Save city</button>
+        </div>
         <p class="current-temp"></p>
         <p class="current-condition"></p>
       </div>
@@ -52,7 +59,13 @@
 
     <section aria-labelledby="forecast-title">
       <h2 id="forecast-title" class="visually-hidden">7-day forecast</h2>
-      <ul class="forecast-row"></ul>
+      <ul class="forecast-row" tabindex="0" aria-label="7-day forecast, scrollable"></ul>
+    </section>
+
+    <section class="hourly-card" aria-labelledby="hourly-title" hidden>
+      <h2 id="hourly-title">Today, hour by hour</h2>
+      <p class="hourly-summary"></p>
+      <ol class="hourly-chart"></ol>
     </section>
   </main>
   <script src="script.js"></script>
