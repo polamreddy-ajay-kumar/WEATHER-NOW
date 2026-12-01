@@ -82,7 +82,8 @@ function getWeatherEmoji(code) {
 // Icons live inside this file (ICONS), so no extra image files are needed
 function getIconSrc(code, large = false) {
   const icon = describeWeather(code).icon;
-  if (large && icon === "partly-cloudy") return ICONS["partly-cloudy-large"];
+  // The big icon is always sun + cloud (chosen design); the text shows the real condition
+  if (large) return ICONS["partly-cloudy-large"];
   return ICONS[icon];
 }
 
