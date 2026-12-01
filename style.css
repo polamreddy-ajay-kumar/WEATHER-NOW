@@ -436,3 +436,16 @@ button.chip-load:focus-visible, button.chip-remove:focus-visible { outline: 3px 
   .hourly-card { padding: 12px; }
   .hourly-chart { height: 110px; gap: 1px; }
 }
+
+
+/* Phones: keep the background the size of the screen (as in Week 3), however long the page gets */
+@media (max-width: 700px) {
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: inherit;
+    pointer-events: none;
+  }
+}
